@@ -1,7 +1,7 @@
 [project]
 name = "a2a-connect"
-version = "0.1.0"
-description = "Connect a local Codex session to Clarity's A2A hub: receive pushed messages, wake Codex, send the reply."
+version = "0.2.0"
+description = "Standalone Clarity A2A daemon and event-driven MCP server for live agent harnesses (Claude Code, Codex, Antigravity, and M3NT0R)."
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.27"]
 

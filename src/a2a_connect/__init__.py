@@ -1,3 +1,3 @@
-"""Clarity A2A connector for a local Codex session."""
+"""Standalone Clarity A2A daemon and event-driven MCP server."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

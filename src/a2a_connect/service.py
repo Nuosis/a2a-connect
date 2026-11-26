@@ -123,6 +123,10 @@ class A2AService:
             "mcp_url": f"{self.config.local_base_url}/mcp",
             "unread_count": self.store.unread_count(),
             "connected_mcp_streams": self.events.subscriber_count(),
+            "allowed_senders": [
+                {"handle": rule.handle, "org_id": rule.org_id}
+                for rule in self.config.allowed_senders
+            ],
             "stream": stream,
         }
 

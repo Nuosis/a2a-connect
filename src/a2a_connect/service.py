@@ -340,8 +340,8 @@ class A2AService:
         existing = self.store.get_message(message_id)
         if existing is not None:
             # In codex_exec mode, resume an interrupted headless message that was persisted
-            # before completion, while still skipping already-completed/ignored/failed work.
-            if self.config.mode == "codex_exec" and existing["status"] == "unread":
+            # (even if inspected via a2a_read) before completion, while skipping terminal work.
+            if self.config.mode == "codex_exec" and existing["status"] in ("unread", "read"):
                 log.info("resuming interrupted codex_exec message %s", message_id)
                 self._handle_codex_exec(message, existing, is_response=is_response)
             return

@@ -447,6 +447,7 @@ def _run_stdio_proxy(
 ) -> None:
     mcp_url = f"{config.local_base_url}/mcp"
     session_lock = threading.Lock()
+    reinit_lock = threading.Lock()
     session_id: str | None = None
     last_init_msg: dict[str, Any] | None = None
     active_subscriptions: set[str] = set()
@@ -461,30 +462,34 @@ def _run_stdio_proxy(
             headers["X-Clarity-Claude-Channel"] = "1" if claude_channel else "0"
         return headers
 
-    def reinitialize(http_client: httpx.Client) -> str | None:
+    def reinitialize(http_client: httpx.Client, failed_sid: str | None) -> str | None:
         nonlocal session_id
-        with session_lock:
-            init_payload = last_init_msg or {"jsonrpc": "2.0", "id": "reinit", "method": "initialize", "params": {}}
-            subs = list(active_subscriptions)
-        resp = http_client.post(mcp_url, json=init_payload, headers=base_headers(None))
-        resp.raise_for_status()
-        new_sid = resp.headers.get("Mcp-Session-Id")
-        if not new_sid:
-            return None
-        http_client.post(
-            mcp_url,
-            json={"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
-            headers=base_headers(new_sid),
-        )
-        for idx, uri in enumerate(subs):
+        with reinit_lock:
+            with session_lock:
+                # Another thread already recovered from this expired session ID.
+                if session_id and session_id != failed_sid:
+                    return session_id
+                init_payload = last_init_msg or {"jsonrpc": "2.0", "id": "reinit", "method": "initialize", "params": {}}
+                subs = list(active_subscriptions)
+            resp = http_client.post(mcp_url, json=init_payload, headers=base_headers(None))
+            resp.raise_for_status()
+            new_sid = resp.headers.get("Mcp-Session-Id")
+            if not new_sid:
+                return None
             http_client.post(
                 mcp_url,
-                json={"jsonrpc": "2.0", "id": f"resub-{idx}", "method": "resources/subscribe", "params": {"uri": uri}},
+                json={"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
                 headers=base_headers(new_sid),
             )
-        with session_lock:
-            session_id = new_sid
-        return new_sid
+            for idx, uri in enumerate(subs):
+                http_client.post(
+                    mcp_url,
+                    json={"jsonrpc": "2.0", "id": f"resub-{idx}", "method": "resources/subscribe", "params": {"uri": uri}},
+                    headers=base_headers(new_sid),
+                )
+            with session_lock:
+                session_id = new_sid
+            return new_sid
 
     def sse_worker() -> None:
         timeout = httpx.Timeout(connect=5.0, read=60.0, write=5.0, pool=5.0)
@@ -502,7 +507,7 @@ def _run_stdio_proxy(
                     with httpx.stream("GET", mcp_url, headers=headers, timeout=timeout) as resp:
                         if resp.status_code == 404:
                             try:
-                                reinitialize(reinit_client)
+                                reinitialize(reinit_client, sid)
                             except httpx.HTTPError:
                                 if stop_event.wait(2.0):
                                     return
@@ -557,7 +562,7 @@ def _run_stdio_proxy(
                     cur_sid = session_id
                 resp = client.post(mcp_url, json=msg, headers=base_headers(cur_sid))
                 if resp.status_code == 404 and method != "initialize":
-                    new_sid = reinitialize(client)
+                    new_sid = reinitialize(client, cur_sid)
                     if new_sid:
                         resp = client.post(mcp_url, json=msg, headers=base_headers(new_sid))
                 if resp.headers.get("Mcp-Session-Id"):
